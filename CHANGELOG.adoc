@@ -1,9 +1,41 @@
 = Changelog
 :icons: font
 
-== Unreleased
+== 0.0.15
 
 - Fix DNS resolution failing in containers. The mDNSResponder proxy used the context of the `Start` RPC, which is canceled as soon as the call returns, so the first DNS query terminated the proxy.
+
+== 0.0.14
+
+- Register the shim as `io.containerd.rund.v1` instead of `io.containerd.rund.v2`
+- Update dependencies
+
+== 0.0.13
+
+- Update the containerd fork to the one based on containerd 2.1.9
+- Respect the context of the RPC that started it when listening on and connecting to the mDNSResponder UNIX socket
+- Log errors from RPC handlers
+
+== 0.0.12
+
+- Update dependencies, including Go 1.25
+
+== 0.0.11
+
+- Upgrade to containerd 2.1.4
+
+== 0.0.10
+
+- Upgrade to containerd 2.0.0
+
+== 0.0.9
+
+- Upgrade to containerd 2.0.0-rc.3
+- Use architecture-specific macOS container images in the examples
+
+== 0.0.8
+
+- Upgrade to containerd 2.0.0-beta.2
 
 == 0.0.7
 
