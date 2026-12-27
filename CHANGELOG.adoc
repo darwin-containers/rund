@@ -1,6 +1,10 @@
 = Changelog
 :icons: font
 
+== Unreleased
+
+- Fix DNS resolution failing in containers. The mDNSResponder proxy used the context of the `Start` RPC, which is canceled as soon as the call returns, so the first DNS query terminated the proxy.
+
 == 0.0.7
 
 - Add initial `docker exec` support (#37)

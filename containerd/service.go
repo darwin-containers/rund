@@ -145,11 +145,17 @@ func (s *service) Create(ctx context.Context, request *taskAPI.CreateTaskRequest
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// The DNS proxy outlives this RPC call, so it must not borrow the request's
+	// context: that one is canceled as soon as Create returns.
+	proxyCtx, proxyCancel := context.WithCancel(context.Background())
+
 	c := &container{
 		spec:          spec,
 		bundlePath:    request.Bundle,
 		rootfs:        rootfs,
 		dnsSocketPath: dnsSocketPath,
+		ctx:           proxyCtx,
+		cancel:        proxyCancel,
 		primary: managedProcess{
 			spec:      spec.Process,
 			waitblock: make(chan struct{}),
@@ -323,26 +329,48 @@ func (s *service) Start(ctx context.Context, request *taskAPI.StartRequest) (res
 		}
 
 		go func() {
+			// AcceptUnix blocks and does not observe the context, so closing the
+			// listener is what actually unblocks it on shutdown.
+			done := make(chan struct{})
+			go func() {
+				select {
+				case <-c.ctx.Done():
+					_ = unixSocket.Close()
+				case <-done:
+				}
+			}()
+			defer close(done)
+
 			for {
 				con, err := unixSocket.AcceptUnix()
 				if err != nil {
+					log.G(c.ctx).WithError(err).Error("DNS proxy: failed to accept connection, stopping")
 					return
 				}
 
 				var dialer net.Dialer
-				pipe, err := dialer.DialContext(ctx, "unix", "/var/run/mDNSResponder")
+				pipe, err := dialer.DialContext(c.ctx, "unix", "/var/run/mDNSResponder")
 				if err != nil {
-					return
+					log.G(c.ctx).WithError(err).Error("DNS proxy: failed to connect to /var/run/mDNSResponder, dropping connection")
+					_ = con.Close()
+					continue
 				}
 
 				unixPipe := pipe.(*net.UnixConn)
 				if unixPipe == nil {
 					_ = pipe.Close()
-					return
+					log.G(c.ctx).Error("DNS proxy: /var/run/mDNSResponder is not a unix socket, dropping connection")
+					_ = con.Close()
+					continue
 				}
 
-				go unixSocketCopy(con, unixPipe)
-				go unixSocketCopy(unixPipe, con)
+				go func(con, unixPipe *net.UnixConn) {
+					defer con.Close()
+					_ = unixSocketCopy(con, unixPipe)
+				}(con, unixPipe)
+				go func(unixPipe, con *net.UnixConn) {
+					_ = unixSocketCopy(unixPipe, con)
+				}(unixPipe, con)
 			}
 		}()
 	}

@@ -1,6 +1,7 @@
 package containerd
 
 import (
+	"context"
 	"errors"
 	"os"
 	"sync"
@@ -20,6 +21,12 @@ type container struct {
 	bundlePath    string
 	rootfs        string
 	dnsSocketPath string
+
+	// ctx is canceled when the container is destroyed. It is used by
+	// long-lived goroutines that must outlive the RPC call that started them,
+	// such as the DNS proxy.
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	mu sync.Mutex
 
@@ -46,6 +53,10 @@ func (c *container) destroy() error {
 	if err := c.primary.destroy(); err != nil {
 		errs = append(errs, err)
 	}
+
+	// Stop long-lived goroutines tied to this container before tearing down its
+	// filesystem, so they don't keep using resources that are about to go away.
+	c.cancel()
 
 	// Remove socket file to avoid continuity "failed to create irregular file" error during multiple Dockerfile  `RUN` steps
 	_ = os.Remove(c.dnsSocketPath)
