@@ -1,6 +1,6 @@
 module github.com/darwin-containers/rund
 
-go 1.26.0
+go 1.27.0
 
 require (
 	github.com/containerd/containerd/api v1.9.0
